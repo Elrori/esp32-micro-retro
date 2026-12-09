@@ -1,0 +1,22 @@
+name: Build firmware
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build and verify
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          export PROJECT_VER=0.1.0-dev
+          bash tools/build.sh
+          python tools/test_emitter.py
+          python tools/check_firmware.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: micro-retro-unverified-hardware
+          path: build/retro-go/*.img

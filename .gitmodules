@@ -1,0 +1,6 @@
+[submodule "upstream/retro-go"]
+	path = upstream/retro-go
+	url = https://github.com/ducalex/retro-go.git
+[submodule "upstream/xtensa-jit"]
+	path = upstream/xtensa-jit
+	url = https://github.com/ashkan89/xtensa-68000-dynarec.git

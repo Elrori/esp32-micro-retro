@@ -1,0 +1,22 @@
+# 测试记录
+
+日期：2026-12-09。平台：Windows + WSL1 Ubuntu 22.04，ESP-IDF v5.4.2，Xtensa GCC 14.2。
+
+## 已完成
+
+- launcher、retro-core（含 GB/GBC/NES/SNES）、gbsp 三个应用编译链接及完整镜像打包。
+- Xtensa JIT encoder 与真实汇编器逐字节比较：seed 1、42、2026，每组 126402 字节相同，0 失败。
+- 固件验证脚本检查实际镜像内的分区边界、应用内容、16 MB 容量及 launcher 首启动顺序。
+- 固定 CPU 240 MHz、Octal PSRAM 80 MHz、32 KB I-cache、64 KB D-cache；GBA 主任务在核 0，渲染在核 1。
+
+## 未完成
+
+QEMU esp_develop 9.2.2 已下载，但在本机 WSL1 执行 --version 即触发 GLib g_quark_init 断言；没有运行成功，因此没有 QEMU 运行通过结论。可在 Linux/WSL2 使用 upstream/xtensa-jit/test/xjit-test 和 gbajit-test 继续验证。
+
+无开发板、未运行商业游戏。未验证 LCD 初始化与偏移、SD I/O、按键、音频、存档断电恢复、JIT 游戏兼容性与实际帧率。当前产物是待上板原型，不能称为已完成的 60 FPS 模拟器。
+
+默认没有物理音频输出。GBA 仍计算并排空音频，使用独立帧周期调度；启用 DAC 后需重新测量性能。ROM 分页使用上游基础实现，尚未加入优化读取回调。GBA 不支持 ZIP、自动崩溃回退或兼容性白名单。
+
+GBA 日志 MICRO_RETRO 包含 emu_fps、submitted_fps、dropped、internal_free、psram_free。submitted_fps 是显示任务接受的帧数，不代表面板无撕裂呈现帧数；P95/P99、SD 缺页与音频欠载统计待后续补齐。
+
+GitHub Actions 提供相同构建和编码器测试，远端执行结果以 Actions 页面为准。
