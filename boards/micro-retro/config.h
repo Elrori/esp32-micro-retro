@@ -17,7 +17,7 @@
 #define RG_GPIO_LCD_MISO GPIO_NUM_NC
 #define RG_GPIO_LCD_MOSI GPIO_NUM_11
 #define RG_GPIO_LCD_CLK GPIO_NUM_12
-#define RG_GPIO_LCD_CS GPIO_NUM_10
+#define RG_GPIO_LCD_CS (-1) // No CS pin; the display module must hold CS low.
 #define RG_GPIO_LCD_DC GPIO_NUM_9
 #define RG_GPIO_LCD_BCKL GPIO_NUM_14
 #define RG_GPIO_LCD_RST GPIO_NUM_13
