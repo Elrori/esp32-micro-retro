@@ -12,7 +12,7 @@
 #define RG_SCREEN_BACKLIGHT 1
 #define RG_SCREEN_WIDTH 240
 #define RG_SCREEN_HEIGHT 240
-#define RG_SCREEN_ROTATION 0
+#define RG_SCREEN_ROTATION 3 // ST7789 MADCTL 0x60: swap axes and reverse columns (90 degrees).
 #define RG_SCREEN_RGB_BGR 0
 #define RG_SCREEN_INIT() ILI9341_CMD(0x21);
 #define RG_GPIO_LCD_MISO GPIO_NUM_NC
@@ -40,5 +40,5 @@
     {RG_KEY_R, .num=40, .pullup=1, .level=0},\
 }
 #define RG_GPIO_SND_I2S_BCK 41
-#define RG_GPIO_SND_I2S_WS 42
-#define RG_GPIO_SND_I2S_DATA 47
+#define RG_GPIO_PDM_POS GPIO_NUM_47
+#define RG_GPIO_PDM_NEG GPIO_NUM_42

@@ -3,6 +3,11 @@
 #include "rg_audio.h"
 #include "pdm_audio.h"
 #include "driver/i2s_pdm.h"
+#include "driver/gpio.h"
+#include "esp_rom_gpio.h"
+#include "soc/gpio_sig_map.h"
+#include "soc/gpio_struct.h"
+#include "soc/i2s_periph.h"
 #include "hal/i2s_hal.h"
 #include "hal/i2s_ll.h"
 #include <stdatomic.h>
@@ -18,6 +23,27 @@ static uint32_t discarded;
 static int gain;
 static bool playing, enabled;
 static i2s_chan_handle_t tx;
+
+// Both bridge legs use the same I2S0 stream. The GPIO matrix inverts only
+// the second pad, with no second PCM channel or per-sample processing.
+_Static_assert(RG_GPIO_PDM_POS != RG_GPIO_PDM_NEG, "PDM bridge needs two pins");
+static void route_bridge(bool active)
+{
+    const int signal = active ? i2s_periph_signal[I2S_NUM_0].data_out_sig : SIG_GPIO_OUT_IDX;
+    // The GPIO output latches are kept low, including while I2S owns the pins.
+    esp_rom_gpio_connect_out_signal(RG_GPIO_PDM_POS, signal, false, false);
+    esp_rom_gpio_connect_out_signal(RG_GPIO_PDM_NEG, signal, active, false);
+}
+
+static bool bridge_ready(void)
+{
+    const int signal = i2s_periph_signal[I2S_NUM_0].data_out_sig;
+    return GPIO.func_out_sel_cfg[RG_GPIO_PDM_POS].func_sel == signal &&
+           GPIO.func_out_sel_cfg[RG_GPIO_PDM_NEG].func_sel == signal &&
+           !GPIO.func_out_sel_cfg[RG_GPIO_PDM_POS].inv_sel &&
+           GPIO.func_out_sel_cfg[RG_GPIO_PDM_NEG].inv_sel;
+}
+
 #ifdef RG_PDM_PACE_AUDIO
 // Retro-Core uses audio as its clock. GBA has its own frame deadline.
 static unsigned source_rate, phase, stride, skip;
@@ -77,11 +103,17 @@ static bool IRAM_ATTR fill_dma(i2s_chan_handle_t chan, i2s_event_data_t *event, 
 
 static bool stop(void)
 {
-    if (enabled)
+    if (enabled) {
+        route_bridge(false);
         i2s_channel_disable(tx);
+    }
     if (tx)
         i2s_del_channel(tx);
     tx = NULL;
+    if (enabled) {
+        gpio_reset_pin(RG_GPIO_PDM_POS);
+        gpio_reset_pin(RG_GPIO_PDM_NEG);
+    }
     enabled = false;
     return true;
 }
@@ -108,7 +140,7 @@ static bool start(int device, int rate)
         // Use integer 960/480 oversampling even at the GBA's 32768 Hz.
         .clk_cfg = I2S_PDM_TX_CLK_DEFAULT_CONFIG(rate),
         .slot_cfg = I2S_PDM_TX_SLOT_DAC_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
-        .gpio_cfg = { .clk = I2S_GPIO_UNUSED, .dout = RG_GPIO_SND_I2S_DATA, .dout2 = I2S_GPIO_UNUSED },
+        .gpio_cfg = { .clk = I2S_GPIO_UNUSED, .dout = RG_GPIO_PDM_POS, .dout2 = I2S_GPIO_UNUSED },
     };
     i2s_event_callbacks_t callbacks = { .on_sent = fill_dma };
     config.clk_cfg.clk_src = I2S_CLK_SRC_PLL_160M;
@@ -131,13 +163,27 @@ static bool start(int device, int rate)
         err = i2s_channel_register_event_callback(tx, &callbacks, NULL);
     if (err == ESP_OK)
         err = i2s_channel_enable(tx);
+    if (err == ESP_OK) {
+        enabled = true;
+        gpio_set_level(RG_GPIO_PDM_POS, 0);
+        gpio_set_level(RG_GPIO_PDM_NEG, 0);
+        gpio_config_t negative = {
+            .pin_bit_mask = 1ULL << RG_GPIO_PDM_NEG,
+            .mode = GPIO_MODE_OUTPUT,
+        };
+        err = gpio_config(&negative);
+        if (err == ESP_OK) {
+            route_bridge(true);
+            if (!bridge_ready()) err = ESP_ERR_INVALID_STATE;
+        }
+    }
     if (err != ESP_OK) {
         RG_LOGE("PDM init failed: %s", esp_err_to_name(err));
         stop();
         return false;
     }
-    enabled = true;
-    RG_LOGI("PDM mono GPIO%d, %d Hz, 4 x %d samples", RG_GPIO_SND_I2S_DATA, rate, BLOCK);
+    RG_LOGI("PDM BTL GPIO%d+/GPIO%d- matrix verified, %d Hz, 4 x %d samples",
+            RG_GPIO_PDM_POS, RG_GPIO_PDM_NEG, rate, BLOCK);
     return true;
 }
 
@@ -194,12 +240,14 @@ static bool submit(const rg_audio_frame_t *frames, size_t count)
 static bool volume(int percent)
 {
     gain = RG_MIN(100, RG_MAX(0, percent)) * 32768 / 100;
+    if (enabled) route_bridge(!muted && gain > 0);
     return true;
 }
 
 static bool mute(bool value)
 {
     muted = value;
+    if (enabled) route_bridge(!value && gain > 0);
 #ifdef RG_PDM_PACE_AUDIO
     report_at = 0;
     peak = 0;
