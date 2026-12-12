@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <rg_system.h>
-#include "pdm_audio.h"
+#include "pdm/pdm_audio.h"
 #include "rom_loader.h"
 #include "common.h"
 #include "xjit_exec.h"

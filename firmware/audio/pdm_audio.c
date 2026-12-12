@@ -18,6 +18,33 @@ static uint32_t discarded;
 static int gain;
 static bool playing, enabled;
 static i2s_chan_handle_t tx;
+#ifdef RG_PDM_PACE_AUDIO
+// Retro-Core uses audio as its clock. GBA has its own frame deadline.
+static unsigned source_rate, phase, stride, skip;
+static int64_t deadline, report_at;
+static unsigned peak;
+static pdm_stats_t previous;
+
+static void pace(size_t count, size_t queued)
+{
+    int64_t now = rg_system_timer();
+    uint64_t ticks = phase + (uint64_t)count * 1000000;
+    int64_t duration = ticks / source_rate;
+    phase = ticks % source_rate;
+    deadline += duration;
+    // Allow a slow rendered frame to catch up on the following skipped frame.
+    // Never charge a full extra frame when the emulator is already late.
+    if (deadline < now - 20000)
+        deadline = now - 20000;
+    if (queued < PREFILL && deadline > now)
+        deadline = now;
+    if (queued > CAPACITY - BLOCK && deadline < now + 1000)
+        deadline = now + 1000;
+    // Sleep instead of spinning. Carry the sub-ms difference into the next call.
+    if (deadline > now)
+        rg_task_delay((deadline - now + 999) / 1000);
+}
+#endif
 
 static bool IRAM_ATTR fill_dma(i2s_chan_handle_t chan, i2s_event_data_t *event, void *ctx)
 {
@@ -61,6 +88,16 @@ static bool stop(void)
 
 static bool start(int device, int rate)
 {
+    if (rate <= 0 || rate > 96000) return false;
+#ifdef RG_PDM_PACE_AUDIO
+    source_rate = rate;
+    // Retro-Go implements fast forward by increasing the sample rate.
+    stride = rate > 48000 ? 2 : 1;
+    rate /= stride;
+    phase = skip = peak = 0;
+    deadline = report_at = 0;
+    previous = pdm_stats();
+#endif
     head = tail = 0;
     playing = false;
     muted = true;
@@ -75,7 +112,8 @@ static bool start(int device, int rate)
     };
     i2s_event_callbacks_t callbacks = { .on_sent = fill_dma };
     config.clk_cfg.clk_src = I2S_CLK_SRC_PLL_160M;
-    config.clk_cfg.bclk_div = 19; // 160 MHz / (2 + ~1/129) / 19 / 128
+    // Keep MCLK below 80 MHz and the fractional divider close to 2.
+    config.clk_cfg.bclk_div = RG_MIN(63, 160000000 / (2 * 128 * rate));
     esp_err_t err = i2s_new_channel(&channel, &tx, NULL);
     if (err == ESP_OK)
         err = i2s_channel_init_pdm_tx_mode(tx, &config);
@@ -105,17 +143,51 @@ static bool start(int device, int rate)
 
 static bool submit(const rg_audio_frame_t *frames, size_t count)
 {
-    if (muted)
+#ifdef RG_PDM_PACE_AUDIO
+    const size_t input_count = count;
+    if (muted) {
+        pace(count, PREFILL);
         return true;
+    }
+    const unsigned first = skip;
+    count = (count + stride - 1 - first) / stride;
+    skip = first + count * stride - input_count;
+#else
+    if (muted) return true;
+    const unsigned first = 0, stride = 1;
+#endif
     uint32_t w = atomic_load_explicit(&head, memory_order_relaxed);
     uint32_t r = atomic_load_explicit(&tail, memory_order_acquire);
     size_t take = RG_MIN(count, CAPACITY - (w - r));
     for (size_t i = 0; i < take; ++i) {
-        int sum = (int)frames[i].left + frames[i].right;
-        ring[(w + i) & (CAPACITY - 1)] = (sum * gain) / 65536;
+        const rg_audio_frame_t *frame = &frames[first + i * stride];
+        int sum = (int)frame->left + frame->right;
+        int sample = (sum * gain) / 65536;
+        ring[(w + i) & (CAPACITY - 1)] = sample;
+#ifdef RG_PDM_PACE_AUDIO
+        unsigned magnitude = sample < 0 ? -sample : sample;
+        if (magnitude > peak) peak = magnitude;
+#endif
     }
     atomic_store_explicit(&head, w + take, memory_order_release);
     discarded += count - take;
+#ifdef RG_PDM_PACE_AUDIO
+    if (!report_at) {
+        previous = pdm_stats();
+        report_at = deadline = rg_system_timer();
+    }
+    pace(input_count, w + take - r);
+    if (deadline - report_at >= 5000000) {
+        pdm_stats_t now = pdm_stats();
+        printf("MICRO_RETRO core=%s audio=pdm rate=%u peak=%u underruns=%u discarded=%u dma_blocks=%u\n",
+               rg_system_get_app()->configNs, source_rate / stride, peak,
+               (unsigned)(now.underruns - previous.underruns), (unsigned)(now.discarded - previous.discarded),
+               (unsigned)(now.blocks - previous.blocks));
+        previous = now;
+        report_at = deadline;
+        peak = 0;
+    }
+#endif
     return take == count;
 }
 
@@ -128,6 +200,10 @@ static bool volume(int percent)
 static bool mute(bool value)
 {
     muted = value;
+#ifdef RG_PDM_PACE_AUDIO
+    report_at = 0;
+    peak = 0;
+#endif
     return true;
 }
 

@@ -13,7 +13,13 @@
 
 QEMU esp_develop 9.2.2 已下载，但在本机 WSL1 执行 --version 即触发 GLib g_quark_init 断言；没有运行成功，因此没有 QEMU 运行通过结论。可在 Linux/WSL2 使用 upstream/xtensa-jit/test/xjit-test 和 gbajit-test 继续验证。
 
-无开发板、未运行商业游戏。未验证 LCD 初始化与偏移、SD I/O、按键、音频、存档断电恢复、JIT 游戏兼容性与实际帧率。当前产物是待上板原型，不能称为已完成的 60 FPS 模拟器。
+## 2026-12-12 · Retro-Core 单线音频实测
+
+在 ESP32-S3 上从 SD 卡启动 NES、GB、GBC 和 SNES 游戏，检查 PDM 初始化、串口混音峰值和 DMA 计数。32 kHz 下每 256 个采样产生一次 DMA 回调，每秒应约 125 次。NES 和 GB 各两个采样窗口均无欠载。GBC 两个窗口分别欠载 3 块和 1 块。SNES 高负载场景仍出现欠载，可能断音。模拟帧率包含跳过渲染的帧。
+
+尚未在 Game & Watch、Master System、Game Gear、ColecoVision、PC Engine 和 Lynx 上运行游戏验证音频。未做 GPIO 波形测量或扬声器听测，存档断电恢复仍待验证。
+
+## GBA 测试
 
 GBA 使用独立帧周期调度，支持 GPIO47 单线 PDM 和 Dummy 对照测试。ROM 分页使用上游基础实现，尚未加入优化读取回调。启动器只列出 .gba，GBA 应用会识别其中实际为 ZIP 的文件。尚无自动崩溃回退或兼容性白名单。
 

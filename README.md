@@ -50,14 +50,16 @@ ESP32-S3 N16R8 + ST7789 240×240 SPI + SD 的 retro-go 掌机软件。
 
 USB 输入在 Retro-Go 的 10 ms 轮询任务中与 GPIO 输入合并。上位机在按键变化时立即发送，另每 50 ms 补发完整状态。每包四字节，依次为 `0xFE`、按键掩码低 7 位、再高 7 位、两段与 `0x55` 的异或值。位号沿用 `rg_key_t`。失焦发送全松开，连续 250 ms 没有有效包时固件清空 USB 输入。运行 `python tools/test_usb_pad.py` 可做离线测试。
 
-## GBA 单线音频（GPIO47）
+## 模拟器单线音频（GPIO47）
 
-GBA 默认使用 I2S0 硬件 PDM。按 **F1 → Audio out**，用左右键切换 PDM 和 Dummy（停止输出），按 Z 返回。Volume 控制音量。其他模拟器和启动器仍使用原来的音频配置。测试前建议先降低音量。
+GBA 与 Retro-Core 默认使用 I2S0 硬件 PDM。按 **F1 → Audio out**，用左右键切换 PDM 和 Dummy（停止输出），按 Z 返回。Volume 控制音量。启动器保持静音。测试前建议先降低音量。
 
 - 仅从 GPIO47 输出数据，GPIO41/42 不接。无源压电片可用 1 kΩ 串联限流、100 nF 串联隔直，压电片两端并联 100 kΩ，另一端接地。具体元件值按压电片规格调整。
 - **4 Ω 或 8 Ω 动圈喇叭不能直接接 GPIO。** 使用低通滤波、隔直和模拟功放，功放输入侧与开发板共地。桥接功放的喇叭接在 OUT+ 和 OUT− 之间。
+- Retro-Core 按音频采样数控制速度。GB、GBC、NES、SNES、Master System、Game Gear、ColecoVision 和 Lynx 默认 32000 Hz，PC Engine 为 22050 Hz，Game & Watch 为 32768 Hz。SNES 根据 50/60 Hz 分配每帧采样数。超过 48000 Hz 的快进模式会隔点取样。
+- Retro-Core 每约 5 秒在串口日志中输出 `core`、`rate`、`peak`、`underruns`、`discarded`、`dma_blocks`。`peak` 表示混音后的峰值，静音画面可能为零。32 kHz 下每 5 秒约 625 个 DMA 块。上位机的帧率面板和 CSV 仍只统计 GBA。
 - gpSP 输出 32768 Hz 双声道 PCM，整数混音后写入 2048 点单声道环形缓冲。DMA 使用 4 × 256 点。首次积累 768 点再播放。缓冲满时丢弃多余采样，欠载时对缺失部分补零。游戏持续低于满速时可能听到断音。
-- 上位机每约 5 秒记录驱动名、每模拟帧平均提交耗时（微秒，不含 DMA 中断和核心合成）、欠载块数、丢弃采样数和 DMA 完成块数。PDM 正常时每秒约 128 块。更换 ESP-IDF 后应复测采样时钟，当前分频针对 ESP-IDF 5.4.2 和 ESP32-S3。
+- GBA 上位机每约 5 秒记录驱动名、每模拟帧平均提交耗时（微秒，不含 DMA 中断和核心合成）、欠载块数、丢弃采样数和 DMA 完成块数。PDM 正常时每秒约 128 块。更换 ESP-IDF 后应复测采样时钟，当前分频针对 ESP-IDF 5.4.2 和 ESP32-S3。
 
 ## TODO · GBA 动态跳帧
 

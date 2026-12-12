@@ -41,10 +41,16 @@ def install_pdm():
     component = Path("components/retro-go")
     source = ROOT / "upstream/retro-go" / component
     target = DEST / component
+    shutil.copytree(ROOT / "firmware/audio", target / "pdm", dirs_exist_ok=True)
     cmake = (source / "CMakeLists.txt").read_text()
     (target / "CMakeLists.txt").write_text(cmake + """
-if(RG_PROJECT_APP STREQUAL "gbsp")
+if(RG_PROJECT_APP STREQUAL "gbsp" OR RG_PROJECT_APP STREQUAL "retro-core")
+    target_sources(${COMPONENT_LIB} PRIVATE pdm/pdm_audio.c)
+    set_source_files_properties(pdm/pdm_audio.c PROPERTIES COMPILE_OPTIONS "-O2")
     component_compile_options(-DRG_AUDIO_USE_PDM=1)
+endif()
+if(RG_PROJECT_APP STREQUAL "retro-core")
+    component_compile_options(-DRG_PDM_PACE_AUDIO=1)
 endif()
 """)
     audio = (source / "rg_audio.c").read_text()
@@ -57,6 +63,31 @@ endif()
 #ifdef RG_AUDIO_USE_PDM
     {&rg_audio_driver_pdm, 0, "PDM"},
 #endif"""))
+
+    # Match the number of PCM samples to each emulator's frame duration.
+    core = Path("retro-core/main")
+    for name, hooks in {
+        "main_gw.c": [("rg_system_reinit(AUDIO_SAMPLE_RATE,", "rg_system_reinit(GW_AUDIO_FREQ,")],
+        # The PCE sound task also prints the periodic DMA statistics.
+        "main_pce.c": [('&audioTask, NULL, 2 * 1024', '&audioTask, NULL, 4 * 1024')],
+        "main_snes.c": [
+            ("    app->frameskip = 3;", """    app->frameskip = 3;
+#ifndef USE_BLARGG_APU
+    unsigned sample_phase = 0;
+#endif"""),
+            ("        if (apu_enabled && lowpass_filter)", """        sample_phase += AUDIO_SAMPLE_RATE;
+        unsigned frames = sample_phase / Memory.ROMFramesPerSecond;
+        sample_phase %= Memory.ROMFramesPerSecond;
+        if (apu_enabled && lowpass_filter)"""),
+            ("AUDIO_BUFFER_LENGTH << 1", "frames << 1"),
+            ("rg_audio_submit(audioBuffer, AUDIO_BUFFER_LENGTH);", "rg_audio_submit(audioBuffer, frames);"),
+        ],
+    }.items():
+        text = (ROOT / "upstream/retro-go" / core / name).read_text()
+        for anchor, replacement in hooks:
+            assert anchor in text, anchor
+            text = text.replace(anchor, replacement)
+        (DEST / core / name).write_text(text)
 
 def prepare():
     if DEST.exists():
