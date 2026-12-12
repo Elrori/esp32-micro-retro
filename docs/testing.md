@@ -15,8 +15,8 @@ QEMU esp_develop 9.2.2 已下载，但在本机 WSL1 执行 --version 即触发 
 
 无开发板、未运行商业游戏。未验证 LCD 初始化与偏移、SD I/O、按键、音频、存档断电恢复、JIT 游戏兼容性与实际帧率。当前产物是待上板原型，不能称为已完成的 60 FPS 模拟器。
 
-默认没有物理音频输出。GBA 仍计算并排空音频，使用独立帧周期调度；启用 DAC 后需重新测量性能。ROM 分页使用上游基础实现，尚未加入优化读取回调。GBA 不支持 ZIP、自动崩溃回退或兼容性白名单。
+GBA 使用独立帧周期调度，支持 GPIO47 单线 PDM 和 Dummy 对照测试。ROM 分页使用上游基础实现，尚未加入优化读取回调。GBA 不支持 ZIP、自动崩溃回退或兼容性白名单。
 
-GBA 日志 MICRO_RETRO 包含 emu_fps、submitted_fps、dropped、internal_free、psram_free。submitted_fps 是显示任务接受的帧数，不代表面板无撕裂呈现帧数；P95/P99、SD 缺页与音频欠载统计待后续补齐。
+GBA 日志 MICRO_RETRO 包含 emu_fps、submitted_fps、dropped、internal_free、psram_free，以及 audio、submit_us、underruns、discarded、dma_blocks。submitted_fps 是显示任务接受的帧数，无法据此判断面板有无撕裂。P95/P99 和 SD 缺页统计待补齐。
 
 GitHub Actions 提供相同构建和编码器测试，远端执行结果以 Actions 页面为准。

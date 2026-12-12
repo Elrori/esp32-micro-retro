@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <rg_system.h>
+#include "pdm_audio.h"
 #include "common.h"
 #include "xjit_exec.h"
 #include "esp_timer.h"
@@ -135,14 +136,26 @@ void app_main(void)
     if (fp) { fread(gamepak_backup, 1, sizeof(gamepak_backup), fp); fclose(fp); }
     if (app->bootFlags & RG_BOOT_RESUME) rg_emu_load_state(app->saveSlot);
     uint64_t emulated=0, submitted=0, dropped=0;
+    pdm_stats_t prev=pdm_stats();
+    int64_t prev_busy=rg_audio_get_counters().busyTime;
     int index=0;
     int64_t deadline=esp_timer_get_time(), window=deadline;
     uint32_t remainder=0;
     while (true) {
         uint32_t pad=rg_input_read_gamepad();
-        if (pad & RG_KEY_MENU) {
-            gbsp_render_sync(); rg_display_sync(true); save_battery(); rg_gui_game_menu();
-            deadline=esp_timer_get_time();
+        if (pad & (RG_KEY_MENU | RG_KEY_OPTION)) {
+            gbsp_render_sync(); rg_display_sync(true);
+            if (pad & RG_KEY_MENU) {
+                save_battery();
+                rg_gui_game_menu();
+            } else {
+                rg_gui_options_menu();
+            }
+            prev=pdm_stats();
+            prev_busy=rg_audio_get_counters().busyTime;
+            window=deadline=esp_timer_get_time();
+            emulated=submitted=dropped=0;
+            pad=rg_input_read_gamepad();
         }
         keys=read_keys(pad);
         int64_t start=esp_timer_get_time();
@@ -158,8 +171,11 @@ void app_main(void)
             index=(index+1)%3;
         } else ++dropped; // Reuse only the unsubmitted buffer, never the display's buffer.
         unsigned n=sound_read_samples(audio, 2048);
-        if (strcmp(rg_audio_get_driver(), "dummy") != 0)
+        if (strcmp(rg_audio_get_driver(), "dummy") != 0) {
+            if (!sound_master_enable)
+                memset(audio, 0, n * sizeof(rg_audio_frame_t));
             rg_audio_submit((rg_audio_frame_t *)audio, n);
+        }
         rg_system_tick(esp_timer_get_time()-start);
         // 280896 guest cycles per frame / 16777216 Hz = 16742 + 181/256 us.
         deadline += 16742;
@@ -172,10 +188,19 @@ void app_main(void)
         int64_t now=esp_timer_get_time();
         if (now-window>=5000000) {
             double seconds=(now-window)/1000000.0;
-            printf("MICRO_RETRO emu_fps=%.2f submitted_fps=%.2f dropped=%llu internal_free=%u psram_free=%u\n",
-                emulated/seconds, submitted/seconds, (unsigned long long)dropped,
+            // ESP-IDF nano printf does not support long long conversions.
+            pdm_stats_t stats=pdm_stats();
+            int64_t busy=rg_audio_get_counters().busyTime;
+            printf("MICRO_RETRO emu_fps=%.2f submitted_fps=%.2f dropped=%u internal_free=%u psram_free=%u"
+                   " audio=%s submit_us=%.1f underruns=%u discarded=%u dma_blocks=%u\n",
+                emulated/seconds, submitted/seconds, (unsigned)dropped,
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                rg_audio_get_driver(), (double)(busy-prev_busy)/emulated,
+                (unsigned)(stats.underruns-prev.underruns), (unsigned)(stats.discarded-prev.discarded),
+                (unsigned)(stats.blocks-prev.blocks));
+            prev=stats;
+            prev_busy=busy;
             emulated=submitted=dropped=0; window=now;
         }
     }
