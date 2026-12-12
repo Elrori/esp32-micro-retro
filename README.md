@@ -77,6 +77,12 @@ bash tools/build.sh
 
 覆盖层位于 boards/ 与 firmware/，构建脚本将锁定依赖复制至 build/retro-go，再应用覆盖。修改覆盖层后需重新生成构建树。不要在 upstream/ 内编辑。
 
-SD 使用 FAT32，ROM 放在 roms/gb、roms/gbc、roms/nes、roms/snes、roms/gba。GBA 仅接受解压后的 .gba。本仓库不含商业 ROM。
+SD 使用 FAT32，ROM 放在 roms/gb、roms/gbc、roms/nes、roms/snes、roms/gba。本仓库不含商业 ROM。
+
+### GBA 文件与解压缓存
+
+启动器列出 `.gba` 文件，推荐直接放入解压后的 ROM。如果扩展名为 `.gba` 的文件实际是 ZIP，GBA 应用会按文件头识别并提取其中唯一的非隐藏 `.gba`，忽略 macOS 的 `._` 文件和 `__MACOSX` 目录。遇到多个游戏、加密包或无效文件时会提示并返回启动器。ROM 上限为 32 MiB。
+
+首次解压需要 SD 卡有足够空间，进度达到 100% 后还要读取游戏。通过 CRC、大小和文件头检查的 ROM 缓存在 `/retro-go/cache/gba/`，下次启动按 CRC 和大小复用。游戏存档仍沿用原文件名。退出游戏并断电后可以删除该目录中的缓存以释放空间或重新解压。
 
 上游软件许可证分别保留；本项目新增代码 GPL-2.0-or-later。具体核心和第三方代码以各自声明为准。

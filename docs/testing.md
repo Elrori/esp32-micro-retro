@@ -15,7 +15,12 @@ QEMU esp_develop 9.2.2 已下载，但在本机 WSL1 执行 --version 即触发 
 
 无开发板、未运行商业游戏。未验证 LCD 初始化与偏移、SD I/O、按键、音频、存档断电恢复、JIT 游戏兼容性与实际帧率。当前产物是待上板原型，不能称为已完成的 60 FPS 模拟器。
 
-GBA 使用独立帧周期调度，支持 GPIO47 单线 PDM 和 Dummy 对照测试。ROM 分页使用上游基础实现，尚未加入优化读取回调。GBA 不支持 ZIP、自动崩溃回退或兼容性白名单。
+GBA 使用独立帧周期调度，支持 GPIO47 单线 PDM 和 Dummy 对照测试。ROM 分页使用上游基础实现，尚未加入优化读取回调。启动器只列出 .gba，GBA 应用会识别其中实际为 ZIP 的文件。尚无自动崩溃回退或兼容性白名单。
+
+### GBA 文件识别回归测试
+
+- 用普通 .gba 启动，确认直接读取原文件。将包含单个游戏和 macOS 隐藏元数据的 ZIP 以 .gba 文件名放入游戏目录，确认首次解压显示进度并识别正确的游戏代码，再启动应出现 `GBA cache hit`。
+- 用空文件、无效文件头、多个游戏的 ZIP 和 CRC 错误的 ZIP 测试（测试前确保无对应缓存）。预期出现错误提示，确认后返回启动器，不进入动态翻译器，不写入游戏存档。
 
 GBA 日志 MICRO_RETRO 包含 emu_fps、submitted_fps、dropped、internal_free、psram_free，以及 audio、submit_us、underruns、discarded、dma_blocks。submitted_fps 是显示任务接受的帧数，无法据此判断面板有无撕裂。P95/P99 和 SD 缺页统计待补齐。
 

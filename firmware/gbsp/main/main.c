@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <rg_system.h>
 #include "pdm_audio.h"
+#include "rom_loader.h"
 #include "common.h"
 #include "xjit_exec.h"
 #include "esp_timer.h"
@@ -96,7 +97,7 @@ static bool screenshot(const char *path, int w, int h)
 static void event(int ev, void *arg)
 {
     if (ev == RG_EVENT_REDRAW && shown) rg_display_submit(shown, 0);
-    if (ev == RG_EVENT_SHUTDOWN) save_battery();
+    if (ev == RG_EVENT_SHUTDOWN && battery_path) save_battery();
 }
 void app_main(void)
 {
@@ -106,7 +107,13 @@ void app_main(void)
     rg_system_set_tick_rate(60); // UI counter only; pacing below uses the GBA clock.
     rg_display_set_scaling(RG_DISPLAY_SCALING_OFF);
     rg_display_set_filter(RG_DISPLAY_FILTER_OFF);
-    RG_ASSERT(app->romPath, "Select a .gba ROM in the launcher");
+    char rom_path[RG_PATH_MAX];
+    const char *error = gba_prepare_rom(app->romPath, rom_path);
+    if (error) {
+        RG_LOGE("GBA: %s", error);
+        rg_gui_alert("GBA ROM", error);
+        rg_system_exit();
+    }
     for (int i=0; i<3; ++i) {
         frames[i] = (rg_surface_t){.width=240, .height=160, .stride=480, .format=RG_PIXEL_565_LE};
         frames[i].data = heap_caps_calloc(240*161, 2, MALLOC_CAP_SPIRAM);
@@ -128,7 +135,10 @@ void app_main(void)
     init_gamepak_buffer();
     init_sound();
     memset(gamepak_backup, 0xff, sizeof(gamepak_backup));
-    RG_ASSERT(load_gamepak(NULL, app->romPath, FEAT_DISABLE, FEAT_DISABLE, SERIAL_MODE_DISABLED) == 0, "ROM load failed");
+    if (load_gamepak(NULL, rom_path, FEAT_DISABLE, FEAT_DISABLE, SERIAL_MODE_DISABLED) != 0) {
+        rg_gui_alert("GBA ROM", "ROM load failed");
+        rg_system_exit();
+    }
     reset_gba();
     gbsp_rvram_alloc();
     battery_path = rg_emu_get_path(RG_PATH_SAVE_SRAM, app->romPath);
